@@ -1,4 +1,4 @@
-项目引入Feign，一般需要在启动类上加个注解@FeignClient，我们就从这个注解为起点，分析Feign的源码
+项目引入Feign，一般需要在启动类上加个注解@EnableFeignClients，我们就从这个注解为起点，分析Feign的源码
 ```java
 @SpringBootApplication
 @EnableFeignClients
@@ -61,11 +61,7 @@ public @interface EnableFeignClients {
         }
     }
 ```
-查看启动类上是否有注解@EnableFeignClients，然后看这个注解是否配置了defaultConfiguration属性
-
-这个属性允许我们做对Feign的配置做一些定制，即时我们没有指定，这个判断也会进来的，因为默认情况下defaultConfiguration是一个空数组
-
-name默认是"default."+ 启动类的全路径名，生成好name后，调用registerClientConfiguration，传入我们在@EnableFeignClients中配置的类名，默认是个空数组
+获取@EnableFeignClients的所有属性，也就是我们上面看到的basePackages等等，然后查看是否包含defaultConfiguration，从注解的定义来看是存在的，所以这个if肯定会进去，然后生成一个name，默认是"default."+ 启动类的全路径名，调用registerClientConfiguration，传入我们在@EnableFeignClients属性中配置的defaultConfiguration类名class，这个属性允许我们自己定制Feign的相关配置，不指定的话默认是个空数组
 ```java
     private void registerClientConfiguration(BeanDefinitionRegistry registry, Object name, Object configuration) {
         BeanDefinitionBuilder builder = BeanDefinitionBuilder.genericBeanDefinition(FeignClientSpecification.class);
