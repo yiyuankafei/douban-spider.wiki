@@ -29,7 +29,9 @@ public @interface EnableFeignClients {
 
 ```
 basePackages和value属性可以认为是等效的，可以指定扫描的路径
+
 basePackageClasses和clients可以指定一些class，后续会指定这些class所在的包作为扫描路径
+
 defaultConfiguration允许我们自己定制Feign的相关配置
 
 这些属性我们后续都会看到，除此以外，它组合了一个@Import注解，导入了一个类FeignClientsRegistrar
