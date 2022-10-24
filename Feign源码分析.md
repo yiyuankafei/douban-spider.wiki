@@ -145,3 +145,54 @@ class FeignClientSpecification implements Specification {
 
     }
 ```
+这个方法主要是围绕扫描@FeignClient，定义了一个扫描器后，首先要确定扫描的路径
+
+如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时添加两个Filter，分别过滤代理类和添加@FeignClient注解的类
+
+如果没有指定clients,就进入else分支,调用getBasePackages获取扫描路径
+```java
+    protected Set<String> getBasePackages(AnnotationMetadata importingClassMetadata) {
+        Map<String, Object> attributes = importingClassMetadata.getAnnotationAttributes(EnableFeignClients.class.getCanonicalName());
+        Set<String> basePackages = new HashSet();
+        String[] var4 = (String[])((String[])attributes.get("value"));
+        int var5 = var4.length;
+
+        int var6;
+        String pkg;
+        for(var6 = 0; var6 < var5; ++var6) {
+            pkg = var4[var6];
+            if (StringUtils.hasText(pkg)) {
+                basePackages.add(pkg);
+            }
+        }
+
+        var4 = (String[])((String[])attributes.get("basePackages"));
+        var5 = var4.length;
+
+        for(var6 = 0; var6 < var5; ++var6) {
+            pkg = var4[var6];
+            if (StringUtils.hasText(pkg)) {
+                basePackages.add(pkg);
+            }
+        }
+
+        Class[] var8 = (Class[])((Class[])attributes.get("basePackageClasses"));
+        var5 = var8.length;
+
+        for(var6 = 0; var6 < var5; ++var6) {
+            Class<?> clazz = var8[var6];
+            basePackages.add(ClassUtils.getPackageName(clazz));
+        }
+
+        if (basePackages.isEmpty()) {
+            basePackages.add(ClassUtils.getPackageName(importingClassMetadata.getClassName()));
+        }
+
+        return basePackages;
+    }
+```
+这个方法先获取@EnableFeignClients的value属性和basePackages属性，如果设置了，就添加到扫描路径中
+
+再看有没有配置basePackageClasses属性，如果配置了，就将这些类所在的包添加到扫描路径中
+
+如果以上都没有配置，就取启动类，也就是我们的Application所在的包作为扫描路径
