@@ -149,7 +149,7 @@ class FeignClientSpecification implements Specification {
 
 如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时添加两个Filter，分别过滤代理类和添加@FeignClient注解的类
 
-如果没有指定clients,就进入else分支,调用getBasePackages获取扫描路径
+如果没有指定clients,就进入else分支,调用getBasePackages获取扫描路径，同时添加一个过滤@FeignClient的Filter
 ```java
     protected Set<String> getBasePackages(AnnotationMetadata importingClassMetadata) {
         Map<String, Object> attributes = importingClassMetadata.getAnnotationAttributes(EnableFeignClients.class.getCanonicalName());
@@ -196,3 +196,93 @@ class FeignClientSpecification implements Specification {
 再看有没有配置basePackageClasses属性，如果配置了，就将这些类所在的包添加到扫描路径中
 
 如果以上都没有配置，就取启动类，也就是我们的Application所在的包作为扫描路径
+
+确认好扫描路径后，就让scanner去根据设置的Filter扫描了，找到目标类后，要再确认判断找到的类必须是接口类型，并且标注了@FeignClient注解
+
+然后就把@FeignClient的configuration注册到容器中，这个过程与处理@EnableFiegnClients的时候是一致的，然后调用registerFeignClient方法，将找到的@FeignClient注册到容器中，看下这个过程
+```java
+    private void registerFeignClient(BeanDefinitionRegistry registry, AnnotationMetadata annotationMetadata, Map<String, Object> attributes) {
+        String className = annotationMetadata.getClassName();
+        BeanDefinitionBuilder definition = BeanDefinitionBuilder.genericBeanDefinition(FeignClientFactoryBean.class);
+        this.validate(attributes);
+        definition.addPropertyValue("url", this.getUrl(attributes));
+        definition.addPropertyValue("path", this.getPath(attributes));
+        String name = this.getName(attributes);
+        definition.addPropertyValue("name", name);
+        String contextId = this.getContextId(attributes);
+        definition.addPropertyValue("contextId", contextId);
+        definition.addPropertyValue("type", className);
+        definition.addPropertyValue("decode404", attributes.get("decode404"));
+        definition.addPropertyValue("fallback", attributes.get("fallback"));
+        definition.addPropertyValue("fallbackFactory", attributes.get("fallbackFactory"));
+        definition.setAutowireMode(2);
+        String alias = contextId + "FeignClient";
+        AbstractBeanDefinition beanDefinition = definition.getBeanDefinition();
+        boolean primary = (Boolean)attributes.get("primary");
+        beanDefinition.setPrimary(primary);
+        String qualifier = this.getQualifier(attributes);
+        if (StringUtils.hasText(qualifier)) {
+            alias = qualifier;
+        }
+
+        BeanDefinitionHolder holder = new BeanDefinitionHolder(beanDefinition, className, new String[]{alias});
+        BeanDefinitionReaderUtils.registerBeanDefinition(holder, registry);
+    }
+```
+针对每一个找到的@FeignClient标注的接口，生成一个FactoryBean，并存储接口的类名，以及@FeignClient中的属性，比如直连地址，请求前缀，降级处理类等等，然后注册到容器中，并指定了注入类型为2
+
+所以后续容器启动的时候，就会调用这些FactoryBean的getObject方法生成具体的FeignClient代理类
+
+看下FeignClientFactoryBean以及其getObejct方法的定义
+```java
+class FeignClientFactoryBean implements FactoryBean<Object>, InitializingBean, ApplicationContextAware {
+    private Class<?> type;
+    private String name;
+    private String url;
+    private String contextId;
+    private String path;
+    private boolean decode404;
+    private ApplicationContext applicationContext;
+    private Class<?> fallback;
+    private Class<?> fallbackFactory;
+
+    public Object getObject() throws Exception {
+        return this.getTarget();
+    }
+
+    <T> T getTarget() {
+        FeignContext context = (FeignContext)this.applicationContext.getBean(FeignContext.class);
+        Builder builder = this.feign(context);
+        if (!StringUtils.hasText(this.url)) {
+            if (!this.name.startsWith("http")) {
+                this.url = "http://" + this.name;
+            } else {
+                this.url = this.name;
+            }
+
+            this.url = this.url + this.cleanPath();
+            return this.loadBalance(builder, context, new HardCodedTarget(this.type, this.name, this.url));
+        } else {
+            if (StringUtils.hasText(this.url) && !this.url.startsWith("http")) {
+                this.url = "http://" + this.url;
+            }
+
+            String url = this.url + this.cleanPath();
+            Client client = (Client)this.getOptional(context, Client.class);
+            if (client != null) {
+                if (client instanceof LoadBalancerFeignClient) {
+                    client = ((LoadBalancerFeignClient)client).getDelegate();
+                }
+
+                if (client instanceof FeignBlockingLoadBalancerClient) {
+                    client = ((FeignBlockingLoadBalancerClient)client).getDelegate();
+                }
+
+                builder.client(client);
+            }
+
+            Targeter targeter = (Targeter)this.get(context, Targeter.class);
+            return targeter.target(this, builder, context, new HardCodedTarget(this.type, this.name, url));
+        }
+    }
+```
