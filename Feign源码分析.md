@@ -42,7 +42,7 @@ defaultConfiguration允许我们自己定制Feign的相关配置
 
 实现这个接口的类，Spring在refresh的过程中，会回调它的registerBeanDefinitions方法，这个属于是Srping源码的范畴，这里不做详细解释，只大概说下具体执行时机，在Spring容器refresh方法的invokeBeanFactoryPostProcessors里，会处理容器中的BeanDefinitionRegistryPostProcessor，最先找到的类是ConfigurationClassPostProcessor，在其中完成了配置类的解析，找到了@Import导入的ImportBeanDefinitionRegistrar，并在最后调用了其registerBeanDefinitions方法
 
-这里通过@Import导入的类是FeignClientsRegistrar，所以我们要看下它对该方法的实现
+所以我们要看下FeignClientsRegistrar对该方法的实现
 ```java
     public void registerBeanDefinitions(AnnotationMetadata metadata, BeanDefinitionRegistry registry) {
         this.registerDefaultConfiguration(metadata, registry);
@@ -67,7 +67,7 @@ defaultConfiguration允许我们自己定制Feign的相关配置
         }
     }
 ```
-获取@EnableFeignClients的所有属性，也就是我们上面看到的basePackages等等，然后查看是否包含defaultConfiguration，从注解的定义来看是存在的，所以这个if肯定会进去，然后生成一个name，默认是"default."+ 启动类的全路径名，调用registerClientConfiguration，传入我们在@EnableFeignClients属性中配置的defaultConfiguration类名class，这个属性允许我们自己定制Feign的相关配置，不指定的话默认是个空数组
+获取@EnableFeignClients的所有属性，也就是我们上面看到的basePackages等等，然后查看是否包含defaultConfiguration，从注解的定义来看是存在的，所以这个if肯定会进去，然后生成一个name，默认是"default."+ 启动类的全路径名，调用registerClientConfiguration，传入我们在@EnableFeignClients属性中配置的defaultConfiguration，默认是个空数组
 ```java
     private void registerClientConfiguration(BeanDefinitionRegistry registry, Object name, Object configuration) {
         BeanDefinitionBuilder builder = BeanDefinitionBuilder.genericBeanDefinition(FeignClientSpecification.class);
