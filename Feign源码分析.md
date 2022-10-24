@@ -28,21 +28,19 @@ public @interface EnableFeignClients {
 }
 
 ```
-basePackages和value属性可以认为是等效的，可以指定扫描的路径
+basePackages和value属性是等效的，可以指定扫描的路径
 
-basePackageClasses和clients可以指定一些class，后续会指定这些class所在的包作为扫描路径
+basePackageClasses和clients可以指定一组class，这些class所在的包也可以成为扫描的路径
 
 defaultConfiguration允许我们自己定制Feign的相关配置
 
-这些属性我们后续都会看到，除此以外，它组合了一个@Import注解，导入了一个类FeignClientsRegistrar
-
-这个类实现了接口ImportBeanDefinitionRegistrar
+这些属性我们后续都会看到，除此以外，它组合了一个@Import注解，导入了一个类FeignClientsRegistrar，这个类实现了接口ImportBeanDefinitionRegistrar
 
 ![图片](https://user-images.githubusercontent.com/30995054/196882925-3c833df9-7446-40bb-a9c1-0a3995aa8ab3.png)
 
 实现这个接口的类，Spring在refresh的过程中，会回调它的registerBeanDefinitions方法，这个属于是Srping源码的范畴，这里不做详细解释，只大概说下具体执行时机，在Spring容器refresh方法的invokeBeanFactoryPostProcessors里，会处理容器中的BeanDefinitionRegistryPostProcessor，最先找到的类是ConfigurationClassPostProcessor，在其中完成了配置类的解析，找到了@Import导入的ImportBeanDefinitionRegistrar，并在最后调用了其registerBeanDefinitions方法
 
-所以我们要看下FeignClientsRegistrar对该方法的实现
+对Spring源码不熟悉的朋友可以简单理解为Spring会在恰当的时机调用其registerBeanDefinitions方法，所以我们要看下FeignClientsRegistrar对该方法的实现
 ```java
     public void registerBeanDefinitions(AnnotationMetadata metadata, BeanDefinitionRegistry registry) {
         this.registerDefaultConfiguration(metadata, registry);
@@ -67,7 +65,7 @@ defaultConfiguration允许我们自己定制Feign的相关配置
         }
     }
 ```
-获取@EnableFeignClients的所有属性，也就是我们上面看到的basePackages等等，然后查看是否包含defaultConfiguration，从注解的定义来看是存在的，所以这个if肯定会进去，然后生成一个name，默认是"default."+ 启动类的全路径名，调用registerClientConfiguration，传入我们在@EnableFeignClients属性中配置的defaultConfiguration，默认是个空数组
+获取@EnableFeignClients的所有属性，也就是我们上面看到的basePackages等等，然后查看是否包含defaultConfiguration，从注解的定义来看是存在的，所以这个if肯定会进去，然后生成一个name，默认是"default."+ 启动类的全路径名，这里就是"default.com.yiyuankafei.Application"，接下来调用registerClientConfiguration，传入我们在@EnableFeignClients属性中配置的defaultConfiguration，默认是个空数组
 ```java
     private void registerClientConfiguration(BeanDefinitionRegistry registry, Object name, Object configuration) {
         BeanDefinitionBuilder builder = BeanDefinitionBuilder.genericBeanDefinition(FeignClientSpecification.class);
@@ -93,7 +91,7 @@ class FeignClientSpecification implements Specification {
     ......
 }
 ```
-最终将其注册到容器中，也就是添加到了容器的BeanDefinitionMap
+最终将构造的BeanDefinition注册到容器中，也就是添加到了容器的BeanDefinitionMap，key为"default." + 启动类全路径名 + ".FeignClientSpecification"，这里就是"default.com.yiyuankafei.Application.FeignClientSpecification"，后续我们扫描到@FeignClient后也会做类似处理
 
 接下来再看第二个方法
 ```java
@@ -153,9 +151,11 @@ class FeignClientSpecification implements Specification {
 ```
 这个方法主要是围绕扫描@FeignClient，定义了一个扫描器后，首先要确定扫描的路径
 
-如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时添加两个Filter，分别过滤代理类和添加@FeignClient注解的类
+如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时向扫描器添加两个Filter，第一个Filter会将扫描到的类名里的“$”（比如一些代理类）替换为“.”，然后判断替换后的类名是否存在于我们指定的clients，第二个Filter判断找到的类是否有@FeignClient注解，同时满足两个条件才符合要求
 
-如果没有指定clients,就进入else分支,调用getBasePackages获取扫描路径，同时添加一个过滤@FeignClient的Filter
+在实际使用中，我们很少会指定clients属性，因为它要求把所有的目标类全部配置起来，所以我们重点看另一种情况，也就是else分支的代码
+
+先向扫描器添加一个Filter，来过滤添加了@FeignClient注解的类，然后调用getBasePackages确定扫描路径
 ```java
     protected Set<String> getBasePackages(AnnotationMetadata importingClassMetadata) {
         Map<String, Object> attributes = importingClassMetadata.getAnnotationAttributes(EnableFeignClients.class.getCanonicalName());
@@ -203,9 +203,9 @@ class FeignClientSpecification implements Specification {
 
 如果以上都没有配置，就取启动类，也就是我们的Application所在的包作为扫描路径
 
-确认好扫描路径后，就让scanner去根据设置的Filter扫描了，找到目标类后，要再确认判断找到的类必须是接口类型，并且标注了@FeignClient注解
+确认好扫描路径后，回到registerFeignClients方法，接下来就让scanner去根据设置的Filter进行扫描了，找到目标类后，循环处理，先判断其必须是接口类型，否则抛出异常，然后再注册配置，这个过程跟我们上面看到的处理启动类上@EnableFeignClients注解的defaultConfiguration属性一样，因为@FeignClient也包含一个configuration属性，默认是空数组，它的配置类注册到容器中时，key取@FeignClient里指定的属性，按照优先级contextId -> value-> name -> serviceId的顺序， 具体可查看getClientName方法，比较简单就不赘述了
 
-然后就把@FeignClient的configuration注册到容器中，这个过程与处理@EnableFiegnClients的时候是一致的，然后调用registerFeignClient方法，将找到的@FeignClient注册到容器中，看下这个过程
+然后调用registerFeignClient方法，将找到的@FeignClient作为FactoryBean注册到容器中，重点看下这个过程
 ```java
     private void registerFeignClient(BeanDefinitionRegistry registry, AnnotationMetadata annotationMetadata, Map<String, Object> attributes) {
         String className = annotationMetadata.getClassName();
@@ -235,7 +235,11 @@ class FeignClientSpecification implements Specification {
         BeanDefinitionReaderUtils.registerBeanDefinition(holder, registry);
     }
 ```
-针对每一个找到的@FeignClient标注的接口，生成一个FactoryBean，并存储接口的类名，以及@FeignClient中的属性，比如直连地址，请求前缀，降级处理类等等，然后注册到容器中，并指定了注入类型为2
+针对每一个找到的@FeignClient标注的接口，生成一个FactoryBean，并存储接口的类名，以及@FeignClient中的属性，比如直连地址，请求前缀，降级处理类等等，然后注册到容器中，并指定了注入类型为2（按照类型注入）
+
+这里需要读者朋友对FactoryBean有一定了解，普通的类放到容器的时候，调用getBean方法会返回bean本身，而针对FactoryBean调用getBean的时候，并不会返回当前类，而是调用其getObject方法生成一个类，FactoryBean在很多框架中都有应用，比如Myabtis扫描Mapper接口生成代理类，也是通过FactoryBean来完成的
+
+那么这里使用到FactoryBean，我们就可以大胆猜想，后续大概会通过这些FactoryBean来生成@FeignClient的代理类
 
 所以后续容器启动的时候，就会调用这些FactoryBean的getObject方法生成具体的FeignClient代理类
 
