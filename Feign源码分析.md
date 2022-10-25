@@ -151,11 +151,11 @@ class FeignClientSpecification implements Specification {
 ```
 这个方法主要是围绕扫描@FeignClient，定义了一个扫描器后，首先要确定扫描的路径
 
-如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时向扫描器添加两个Filter，第一个Filter会将扫描到的类名里的“$”（比如一些代理类）替换为“.”，然后判断替换后的类名是否存在于我们指定的clients，第二个Filter判断找到的类是否有@FeignClient注解，同时满足两个条件才符合要求
+如果我们在@EnableFeignClients注解中指定了clients属性，就取这些class所在的包作为扫描路径，同时向扫描器添加两个Filter，后续扫描的时候，第一个Filter会将扫描到的类名里的“$”（比如一些代理类）替换为“.”，然后判断替换后的类名是否存在于我们指定的clients，第二个Filter判断找到的类是否有@FeignClient注解，同时满足两个条件才符合要求
 
 在实际使用中，我们很少会指定clients属性，因为它要求把所有的目标类全部配置起来，所以我们重点看另一种情况，也就是else分支的代码
 
-先向扫描器添加一个Filter，来过滤添加了@FeignClient注解的类，然后调用getBasePackages确定扫描路径
+先向扫描器添加一个Filter，后续扫描的时候会过滤添加了@FeignClient注解的类，然后调用getBasePackages确定扫描路径
 ```java
     protected Set<String> getBasePackages(AnnotationMetadata importingClassMetadata) {
         Map<String, Object> attributes = importingClassMetadata.getAnnotationAttributes(EnableFeignClients.class.getCanonicalName());
@@ -203,7 +203,7 @@ class FeignClientSpecification implements Specification {
 
 如果以上都没有配置，就取启动类，也就是我们的Application所在的包作为扫描路径
 
-确认好扫描路径后，回到registerFeignClients方法，接下来就让scanner去根据设置的Filter进行扫描了，找到目标类后，循环处理，先判断其必须是接口类型，否则抛出异常，然后再注册配置，这个过程跟我们上面看到的处理启动类上@EnableFeignClients注解的defaultConfiguration属性一样，因为@FeignClient也包含一个configuration属性，默认是空数组，它的配置类注册到容器中时，key取@FeignClient里指定的属性，按照优先级contextId -> value-> name -> serviceId的顺序， 具体可查看getClientName方法，比较简单就不赘述了
+确认好扫描路径后，回到registerFeignClients方法，接下来就让scanner去根据设置的Filter进行扫描了，找到目标类后，循环处理，先判断其必须是接口类型，否则抛出异常，然后再注册配置，这个过程跟我们上面看到的处理启动类上@EnableFeignClients注解的defaultConfiguration属性一样，因为@FeignClient也包含一个configuration属性，默认是空数组，它的配置类注册到容器中时，key为@FeignClient里指定的属性，按照优先级contextId -> value-> name -> serviceId的顺序选取
 
 然后调用registerFeignClient方法，将找到的@FeignClient作为FactoryBean注册到容器中，重点看下这个过程
 ```java
@@ -239,11 +239,9 @@ class FeignClientSpecification implements Specification {
 
 这里需要读者朋友对FactoryBean有一定了解，普通的类放到容器的时候，调用getBean方法会返回bean本身，而针对FactoryBean调用getBean的时候，并不会返回当前类，而是调用其getObject方法生成一个类，FactoryBean在很多框架中都有应用，比如Myabtis扫描Mapper接口生成代理类，也是通过FactoryBean来完成的
 
-那么这里使用到FactoryBean，我们就可以大胆猜想，后续大概会通过这些FactoryBean来生成@FeignClient的代理类
+那么这里使用到FactoryBean，我们就可以大胆猜想，后续大概会通过这些FactoryBean来为添加了@FeignClient注解的接口生成代理
 
-所以后续容器启动的时候，就会调用这些FactoryBean的getObject方法生成具体的FeignClient代理类
-
-看下FeignClientFactoryBean以及其getObejct方法的定义
+所以后续容器启动的时候，就会调用这些FactoryBean的getObject方法，看下FeignClientFactoryBean以及其getObejct方法的定义
 ```java
 class FeignClientFactoryBean implements FactoryBean<Object>, InitializingBean, ApplicationContextAware {
     private Class<?> type;
