@@ -294,3 +294,49 @@ class FeignClientFactoryBean implements FactoryBean<Object>, InitializingBean, A
         }
     }
 ```
+
+getObject调用了this.getTarget方法，其中第一步从容器中获取了一个类型为FeignContext的bean，这个bean是什么时候导入进去的呢，极有可能是feign的依赖包里有一个名为spring.factories的文件，这是SpringBoot自动装配的规范，这里就不再详述了，不太熟悉的朋友可以看下笔者的SpringBoot源码系列的文章，有比较详细的剖析
+
+![图片](https://user-images.githubusercontent.com/30995054/198436627-774d5c11-e1a1-42d2-a326-404a16736096.png)
+
+其中导入了几个类
+```
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+org.springframework.cloud.openfeign.ribbon.FeignRibbonClientAutoConfiguration,\
+org.springframework.cloud.openfeign.hateoas.FeignHalAutoConfiguration,\
+org.springframework.cloud.openfeign.FeignAutoConfiguration,\
+org.springframework.cloud.openfeign.encoding.FeignAcceptGzipEncodingAutoConfiguration,\
+org.springframework.cloud.openfeign.encoding.FeignContentGzipEncodingAutoConfiguration,\
+org.springframework.cloud.openfeign.loadbalancer.FeignLoadBalancerAutoConfiguration
+```
+其中FeignContext的导入在FeignAutoConfiguration中
+```
+@Configuration(
+    proxyBeanMethods = false
+)
+@ConditionalOnClass({Feign.class})
+@EnableConfigurationProperties({FeignClientProperties.class, FeignHttpClientProperties.class})
+@Import({DefaultGzipDecoderConfiguration.class})
+public class FeignAutoConfiguration {
+    ......
+    ......
+    @Bean
+    public FeignContext feignContext() {
+        FeignContext context = new FeignContext();
+        context.setConfigurations(this.configurations);
+        return context;
+    }
+    ......
+    ......
+```
+那么spring.factories导入的这几个类就很重要了，我们先重点看三个类
+![图片](https://user-images.githubusercontent.com/30995054/198440552-47fadf34-82aa-4aae-a48e-b054319b4916.png)
+
+点进去后，可以发现他们之间是有前后的依赖关系的，比如FeignRibbonClientAutoConfiguration，他添加了注解@AutoConfigureBefore
+```
+@AutoConfigureBefore({FeignAutoConfiguration.class})
+@EnableConfigurationProperties({FeignHttpClientProperties.class})
+@Import({HttpClientFeignLoadBalancedConfiguration.class, OkHttpFeignLoadBalancedConfiguration.class, DefaultFeignLoadBalancedConfiguration.class})
+public class FeignRibbonClientAutoConfiguration {
+```
+那么总体看下来，最先被加载的应该是FeignRibbonClientAutoConfiguration，然后是FeignLoadBalancerAutoConfiguration，最后才是FeignAutoConfiguration
